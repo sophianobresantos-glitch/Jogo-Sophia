@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aventura do Cachorro</title>
+    <style>
+        :root {
+            --bg: #0a0a2a;
+            --panel: #0b1220;
+            --accent: #ffd166;
+            --muted: #9aa5b1;
+        }
+        
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        
+        html, body {
+            height: 100%;
+            font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+            background: linear-gradient(180deg, #0a0a2a 0%, #0b1220 100%);
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+        
+        .wrap {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 16px;
+        }
+        
+        canvas#game {
+            width: 100%;
+            max-width: 960px;
+            height: 540px;
+            background: linear-gradient(180deg, #0a0a3a, #1a1a4a);
+            border-radius: 8px;
+            box-shadow: 0 12px 40px rgba(2, 6, 23, 0.7);
+            display: block;
+        }
+        
+        /* HUD */
+        #ui {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            margin-top: 16px;
+            pointer-events: none;
+        }
+        
+        #hud {
+            display: flex;
+            gap: 12px;
+            padding: 12px;
+            pointer-events: auto;
+            background: rgba(0,0,0,0.5);
+            border-radius: 8px;
+        }
+        
+        #hud > div {
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+        
+        #score {
+            color: var(--accent);
+        }
+        
+        .overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(3, 7, 18, 0.95);
+            color: #fff;
+            padding: 22px;
+            border-radius: 12px;
+            width: 640px;
+            max-width: 90%;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(2, 6, 23, 0.6);
+            pointer-events: auto;
+            z-index: 10;
+        }
+        
+        #menu h1 {
+            margin: 6px 0 8px;
+            color: var(--accent);
+        }
+        
+        #menu p {
+            color: var(--muted);
+            margin-bottom: 18px;
+            line-height: 1.5;
+        }
+        
+        button {
+            background: var(--accent);
+            color: #082032;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+            margin: 8px;
+            transition: all 0.2s;
+        }
+        
+        button:hover {
+            background: #ffc44d;
+            transform: translateY(-2px);
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        @media (max-width: 1000px) {
+            canvas#game {
+                height: 56vw;
+                max-height: 80vh;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <canvas id="game"></canvas>
+        
+        <div id="ui">
+            <div id="hud">
+                <div id="score">Pontos: 0</div>
+                <div id="lives">Vidas: 3</div>
+                <div id="level">Nivel: 1</div>
+                <div id="collectibles">Bolinhas: 0/0</div>
+                <div id="toys">Brinquedos: 0/0</div>
+            </div>
+            
+            <div id="menu" class="overlay">
+                <h1>Aventura do Cachorro</h1>
+                <p>Use as setas ← → para andar, ↑ ou [W] ou [Espaço] para pular. Colete todos os itens e chegue na casinha! Cuidado com os gatos.</p>
+                <button id="startBtn">Iniciar Jogo</button>
+            </div>
+            
+            <div id="paused" class="overlay hidden">
+                <h2>Pausado</h2>
+                <button id="resumeBtn">Continuar</button>
+                <button id="restartBtn">Reiniciar</button>
+            </div>
+            
+            <div id="gameover" class="overlay hidden">
+                <h2>Game Over</h2>
+                <p id="finalScore"></p>
+                <button id="tryAgainBtn">Jogar Novamente</button>
+            </div>
+            
+            <div id="win" class="overlay hidden">
+                <h2>Parabéns, você venceu!</h2>
+                <button id="nextLevelBtn">Próximo Nível</button>
+            </div>
+            
+            <div id="levelComplete" class="overlay hidden">
+                <h2>Nível Concluído!</h2>
+                <p id="levelStats"></p>
+                <button id="continueBtn">Continuar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('game');
+            const ctx = canvas.getContext('2d');
+            
+            // Ajustar resolução do canvas para telas HiDPI
+            function fitCanvas() {
+                const styleW = canvas.clientWidth;
+                const styleH = canvas.clientHeight;
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.round(styleW * dpr);
+                canvas.height = Math.round(styleH * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            
+            fitCanvas();
+            window.addEventListener('resize', fitCanvas);
+            
+            // Elementos de UI
+            const menu = document.getElementById('menu');
+            const startBtn = document.getElementById('startBtn');
+            const pausedMenu = document.getElementById('paused');
+            const resumeBtn = document.getElementById('resumeBtn');
+            const restartBtn = document.getElementById('restartBtn');
+            const gameover = document.getElementById('gameover');
+            const tryAgainBtn = document.getElementById('tryAgainBtn');
+            const finalScore = document.getElementById('finalScore');
+            const hudScore = document.getElementById('score');
+            const hudLives = document.getElementById('lives');
+            const hudLevel = document.getElementById('level');
+            const hudCollectibles = document.getElementById('collectibles');
+            const hudToys = document.getElementById('toys');
+            const winMenu = document.getElementById('win');
+            const nextLevelBtn = document.getElementById('nextLevelBtn');
+            const levelCompleteMenu = document.getElementById('levelComplete');
+            const levelStats = document.getElementById('levelStats');
+            const continueBtn = document.getElementById('continueBtn');
+            
+            // Estado do jogo
+            let state = 'menu'; // 'menu', 'playing', 'paused', 'gameover', 'win', 'levelComplete'
+            let lastTime = 0;
+            let keys = {};
+            
+            // Escala do mundo (coordenadas virtuais)
+            const W = 960, H = 540;
+            
+            // Estrelas para o fundo noturno
+            let stars = [];
+            let moon = { x: 750, y: 60, size: 30 };
+            
+            // Configuração do jogador (cachorro)
+            const player = {
+                x: 60, y: 0, w: 40, h: 48,
+                vx: 0, vy: 0, speed: 280, jump: 520, grounded: false,
+                lives: 3,
+                invulnerable: 0
+            };
+            
+            let levelIndex = 0;
+            let score = 0;
+            let starsArray = [];
+            
+            // Gerar estrelas para o fundo
+            function generateStars() {
+                starsArray = [];
+                for (let i = 0; i < 150; i++) {
+                    starsArray.push({
+                        x: Math.random() * W,
+                        y: Math.random() * H,
+                        size: 1 + Math.random() * 2.5,
+                        alpha: 0.5 + Math.random() * 0.5,
+                        twinkle: Math.random() * Math.PI * 2
+                    });
+                }
+            }
+            
+            let particles = [];
+            
+            // Criar partículas para efeitos
+            function createParticles(x, y, color, count) {
+                for (let i = 0; i < count; i++) {
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: (Math.random() - 0.5) * 200,
+                        vy: (Math.random() - 0.5) * 200,
+                        life: 1,
+                        color: color,
+                        size: 2 + Math.random() * 4
+                    });
+                }
+            }
+            
+            // Níveis do jogo - modificados com novos itens
+            const levels = [
+                {
+                    platforms: [
+                        {x: 0, y: 500, w: 960, h: 40, type: 'grass'},
+                        {x: 180, y: 420, w: 140, h: 18, type: 'bush'},
+                        {x: 360, y: 340, w: 140, h: 18, type: 'bush'},
+                        {x: 580, y: 420, w: 200, h: 18, type: 'bush'},
+                        {x: 780, y: 300, w: 120, h: 18, type: 'bush'}
+                    ],
+                    collectibles: [
+                        {x: 220, y: 380, type: 'bone'},
+                        {x: 400, y: 300, type: 'shoe'},
+                        {x: 820, y: 260, type: 'bone'},
+                        {x: 650, y: 380, type: 'ball'},
+                        {x: 300, y: 460, type: 'ball'}
+                    ],
+                    enemies: [
+                        {x: 480, y: 460, w: 36, h: 36, dir: -1, range: 140, speed: 90, type: 'blackcat'},
+                        {x: 700, y: 380, w: 36, h: 36, dir: 1, range: 80, speed: 90, type: 'orangecat'}
+                    ],
+                    flag: {x: 900, y: 456, w: 28, h: 44},
+                    gravity: 1500,
+                    movingPlatforms: [
+                        {x: 500, y: 250, w: 100, h: 18, type: 'bush', dir: 1, range: 100, speed: 40, vertical: false}
+                    ]
+                },
+                {
+                    platforms: [
+                        {x: 0, y: 500, w: 960, h: 40, type: 'grass'},
+                        {x: 120, y: 420, w: 120, h: 18, type: 'bush'},
+                        {x: 260, y: 340, w: 120, h: 18, type: 'bush'},
+                        {x: 420, y: 260, w: 120, h: 18, type: 'bush'},
+                        {x: 580, y: 180, w: 120, h: 18, type: 'bush'},
+                        {x: 760, y: 300, w: 160, h: 18, type: 'bush'},
+                        {x: 600, y: 400, w: 100, h: 18, type: 'bush'}
+                    ],
+                    collectibles: [
+                        {x: 160, y: 380, type: 'bone'},
+                        {x: 420, y: 220, type: 'shoe'},
+                        {x: 820, y: 260, type: 'bone'},
+                        {x: 620, y: 140, type: 'shoe'},
+                        {x: 650, y: 370, type: 'bone'},
+                        {x: 300, y: 460, type: 'ball'},
+                        {x: 500, y: 460, type: 'ball'},
+                        {x: 700, y: 460, type: 'ball'}
+                    ],
+                    enemies: [
+                        {x: 320, y: 300, w: 36, h: 36, dir: 1, range: 160, speed: 100, type: 'blackcat'},
+                        {x: 650, y: 270, w: 36, h: 36, dir: -1, range: 120, speed: 100, type: 'orangecat'},
+                        {x: 500, y: 240, w: 36, h: 36, dir: -1, range: 80, speed: 120, type: 'whitecat'},
+                        {x: 200, y: 380, w: 40, h: 30, dir: 1, range: 300, speed: 150, type: 'blackcat', yPos: 380, yRange: 40}
+                    ],
+                    flag: {x: 880, y: 116, w: 28, h: 44},
+                    gravity: 1600,
+                    movingPlatforms: [
+                        {x: 350, y: 200, w: 100, h: 18, type: 'bush', dir: 1, range: 150, speed: 50, vertical: false},
+                        {x: 200, y: 300, w: 80, h: 18, type: 'bush', dir: -1, range: 80, speed: 40, vertical: true}
+                    ]
+                },
+                {
+                    platforms: [
+                        {x: 0, y: 500, w: 960, h: 40, type: 'grass'},
+                        {x: 120, y: 420, w: 120, h: 18, type: 'bush'},
+                        {x: 260, y: 340, w: 120, h: 18, type: 'bush'},
+                        {x: 430, y: 420, w: 120, h: 18, type: 'bush'},
+                        {x: 600, y: 320, w: 120, h: 18, type: 'bush'},
+                        {x: 760, y: 240, w: 120, h: 18, type: 'bush'},
+                        {x: 350, y: 200, w: 100, h: 18, type: 'bush'},
+                        {x: 200, y: 300, w: 80, h: 18, type: 'bush'}
+                    ],
+                    collectibles: [
+                        {x: 150, y: 380, type: 'bone'},
+                        {x: 280, y: 300, type: 'shoe'},
+                        {x: 480, y: 380, type: 'bone'},
+                        {x: 630, y: 280, type: 'shoe'},
+                        {x: 820, y: 200, type: 'bone'},
+                        {x: 400, y: 170, type: 'bone'},
+                        {x: 250, y: 460, type: 'ball'},
+                        {x: 450, y: 460, type: 'ball'},
+                        {x: 650, y: 460, type: 'ball'},
+                        {x: 850, y: 460, type: 'ball'}
+                    ],
+                    enemies: [
+                        {x: 360, y: 300, w: 36, h: 36, dir: 1, range: 200, speed: 110, type: 'orangecat'},
+                        {x: 520, y: 380, w: 36, h: 36, dir: -1, range: 100, speed: 110, type: 'blackcat'},
+                        {x: 740, y: 200, w: 36, h: 36, dir: 1, range: 120, speed: 120, type: 'whitecat'},
+                        {x: 250, y: 280, w: 36, h: 36, dir: -1, range: 90, speed: 130, type: 'orangecat'},
+                        {x: 400, y: 380, w: 40, h: 30, dir: 1, range: 300, speed: 150, type: 'blackcat', yPos: 380, yRange: 40},
+                        {x: 600, y: 270, w: 40, h: 30, dir: -1, range: 250, speed: 160, type: 'whitecat', yPos: 270, yRange: 60}
+                    ],
+                    flag: {x: 900, y: 196, w: 28, h: 44},
+                    gravity: 1700,
+                    movingPlatforms: [
+                        {x: 500, y: 250, w: 100, h: 18, type: 'bush', dir: 1, range: 120, speed: 60, vertical: false},
+                        {x: 300, y: 350, w: 80, h: 18, type: 'bush', dir: -1, range: 100, speed: 50, vertical: true},
+                        {x: 700, y: 400, w: 120, h: 18, type: 'bush', dir: 1, range: 150, speed: 40, vertical: false}
+                    ]
+                },
+                {
+                    platforms: [
+                        {x: 0, y: 500, w: 300, h: 40, type: 'grass'},
+                        {x: 350, y: 500, w: 250, h: 40, type: 'grass'},
+                        {x: 650, y: 500, w: 310, h: 40, type: 'grass'},
+                        {x: 200, y: 380, w: 80, h: 18, type: 'bush'},
+                        {x: 400, y: 300, w: 80, h: 18, type: 'bush'},
+                        {x: 600, y: 220, w: 80, h: 18, type: 'bush'},
+                        {x: 750, y: 350, w: 80, h: 18, type: 'bush'},
+                        {x: 500, y: 420, w: 70, h: 18, type: 'bush'},
+                        {x: 300, y: 250, w: 60, h: 18, type: 'bush'}
+                    ],
+                    collectibles: [
+                        {x: 230, y: 340, type: 'bone'},
+                        {x: 450, y: 260, type: 'bone'},
+                        {x: 650, y: 180, type: 'shoe'},
+                        {x: 800, y: 310, type: 'shoe'},
+                        {x: 550, y: 380, type: 'bone'},
+                        {x: 300, y: 450, type: 'bone'},
+                        {x: 150, y: 460, type: 'ball'},
+                        {x: 400, y: 460, type: 'ball'},
+                        {x: 600, y: 460, type: 'ball'},
+                        {x: 800, y: 460, type: 'ball'},
+                        {x: 500, y: 220, type: 'ball'}
+                    ],
+                    enemies: [
+                        {x: 150, y: 460, w: 36, h: 36, dir: 1, range: 100, speed: 120, type: 'orangecat'},
+                        {x: 450, y: 460, w: 36, h: 36, dir: -1, range: 100, speed: 120, type: 'blackcat'},
+                        {x: 750, y: 460, w: 36, h: 36, dir: 1, range: 100, speed: 120, type: 'whitecat'},
+                        {x: 300, y: 350, w: 40, h: 30, dir: 1, range: 300, speed: 180, type: 'orangecat', yPos: 350, yRange: 50},
+                        {x: 600, y: 270, w: 40, h: 30, dir: -1, range: 250, speed: 190, type: 'blackcat', yPos: 270, yRange: 60},
+                        {x: 800, y: 320, w: 40, h: 30, dir: 1, range: 200, speed: 170, type: 'whitecat', yPos: 320, yRange: 40},
+                        {x: 500, y: 400, w: 36, h: 36, dir: -1, range: 120, speed: 140, type: 'orangecat'}
+                    ],
+                    flag: {x: 900, y: 456, w: 28, h: 44},
+                    gravity: 1800,
+                    movingPlatforms: [
+                        {x: 250, y: 300, w: 70, h: 18, type: 'bush', dir: 1, range: 200, speed: 70, vertical: false},
+                        {x: 550, y: 200, w: 70, h: 18, type: 'bush', dir: -1, range: 150, speed: 60, vertical: true},
+                        {x: 750, y: 320, w: 70, h: 18, type: 'bush', dir: 1, range: 100, speed: 50, vertical: false}
+                    ]
+                },
+                {
+                    platforms: [
+                        {x: 0, y: 500, w: 200, h: 40, type: 'grass'},
+                        {x: 250, y: 500, w: 150, h: 40, type: 'grass'},
+                        {x: 450, y: 500, w: 150, h: 40, type: 'grass'},
+                        {x: 650, y: 500, w: 310, h: 40, type: 'grass'},
+                        {x: 150, y: 380, w: 70, h: 18, type: 'bush'},
+                        {x: 300, y: 320, w: 70, h: 18, type: 'bush'},
+                        {x: 500, y: 250, w: 70, h: 18, type: 'bush'},
+                        {x: 700, y: 350, w: 70, h: 18, type: 'bush'},
+                        {x: 350, y: 200, w: 60, h: 18, type: 'bush'},
+                        {x: 550, y: 150, w: 60, h: 18, type: 'bush'},
+                        {x: 750, y: 220, w: 60, h: 18, type: 'bush'}
+                    ],
+                    collectibles: [
+                        {x: 180, y: 340, type: 'bone'},
+                        {x: 330, y: 280, type: 'shoe'},
+                        {x: 530, y: 210, type: 'bone'},
+                        {x: 730, y: 310, type: 'shoe'},
+                        {x: 380, y: 160, type: 'bone'},
+                        {x: 580, y: 110, type: 'bone'},
+                        {x: 780, y: 180, type: 'shoe'},
+                        {x: 100, y: 460, type: 'ball'},
+                        {x: 300, y: 460, type: 'ball'},
+                        {x: 500, y: 460, type: 'ball'},
+                        {x: 700, y: 460, type: 'ball'},
+                        {x: 900, y: 460, type: 'ball'},
+                        {x: 200, y: 460, type: 'ball'},
+                        {x: 400, y: 460, type: 'ball'},
+                        {x: 600, y: 460, type: 'ball'},
+                        {x: 800, y: 460, type: 'ball'}
+                    ],
+                    enemies: [
+                        {x: 100, y: 460, w: 36, h: 36, dir: 1, range: 80, speed: 140, type: 'orangecat'},
+                        {x: 300, y: 460, w: 36, h: 36, dir: -1, range: 80, speed: 140, type: 'blackcat'},
+                        {x: 500, y: 460, w: 36, h: 36, dir: 1, range: 80, speed: 140, type: 'whitecat'},
+                        {x: 700, y: 460, w: 36, h: 36, dir: -1, range: 80, speed: 140, type: 'orangecat'},
+                        {x: 250, y: 350, w: 40, h: 30, dir: 1, range: 300, speed: 200, type: 'blackcat', yPos: 350, yRange: 60},
+                        {x: 450, y: 270, w: 40, h: 30, dir: -1, range: 250, speed: 210, type: 'whitecat', yPos: 270, yRange: 70},
+                        {x: 650, y: 320, w: 40, h: 30, dir: 1, range: 200, speed: 190, type: 'orangecat', yPos: 320, yRange: 50},
+                        {x: 800, y: 200, w: 40, h: 30, dir: -1, range: 180, speed: 220, type: 'blackcat', yPos: 200, yRange: 40},
+                        {x: 350, y: 460, w: 36, h: 36, dir: 1, range: 100, speed: 160, type: 'whitecat'},
+                        {x: 550, y: 460, w: 36, h: 36, dir: -1, range: 100, speed: 160, type: 'orangecat'}
+                    ],
+                    flag: {x: 900, y: 106, w: 28, h: 44},
+                    gravity: 2000,
+                    movingPlatforms: [
+                        {x: 200, y: 300, w: 70, h: 18, type: 'bush', dir: 1, range: 250, speed: 80, vertical: false},
+                        {x: 400, y: 220, w: 70, h: 18, type: 'bush', dir: -1, range: 200, speed: 70, vertical: true},
+                        {x: 600, y: 150, w: 70, h: 18, type: 'bush', dir: 1, range: 150, speed: 60, vertical: false},
+                        {x: 800, y: 250, w: 70, h: 18, type: 'bush', dir: -1, range: 100, speed: 50, vertical: true}
+                    ]
+                }
+            ];
+            
+            let world = null;
+            
+            function rectsOverlap(a, b) {
+                return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+            }
+            
+            function startLevel(idx) {
+                levelIndex = idx;
+                const template = levels[idx];
+                world = {
+                    platforms: template.platforms.map(p => ({...p})),
+                    collectibles: template.collectibles.map(c => ({...c, collected: false})),
+                    enemies: template.enemies.map(e => ({
+                        x: e.x, y: e.y, w: e.w, h: e.h, 
+                        dir: e.dir, range: e.range, 
+                        startX: e.x, speed: e.speed,
+                        dead: false,
+                        type: e.type || 'blackcat',
+                        yPos: e.yPos || e.y,
+                        yRange: e.yRange || 0,
+                        yDir: 1
+                    })),
+                    flag: {...template.flag},
+                    gravity: template.gravity,
+                    movingPlatforms: template.movingPlatforms ? template.movingPlatforms.map(p => ({
+                        ...p,
+                        startX: p.x,
+                        startY: p.y,
+                        originalX: p.x,
+                        originalY: p.y
+                    })) : []
+                };
+                
+                player.x = 60;
+                player.y = 420;
+                player.vx = 0;
+                player.vy = 0;
+                player.grounded = false;
+                player.invulnerable = 0;
+                
+                hudLevel.textContent = `Nivel: ${levelIndex + 1}`;
+                hudCollectibles.textContent = `Bolinhas: ${world.collectibles.filter(c => c.collected && c.type === 'ball').length}/${world.collectibles.filter(c => c.type === 'ball').length}`;
+                
+                const totalToys = world.collectibles.filter(c => c.type === 'bone' || c.type === 'shoe').length;
+                hudToys.textContent = `Brinquedos: ${world.collectibles.filter(c => (c.type === 'bone' || c.type === 'shoe') && c.collected).length}/${totalToys}`;
+                
+                updateHUD();
+                generateStars();
+            }
+            
+            function updateHUD() {
+                hudScore.textContent = `Pontos: ${score}`;
+                hudLives.textContent = `Vidas: ${player.lives}`;
+            }
+            
+            window.addEventListener('keydown', (e) => {
+                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', ' ', 'w', 'a', 's', 'd', 'W', 'A', 'D'].includes(e.key)) {
+                    e.preventDefault();
+                }
+                keys[e.key] = true;
+                
+                if (state === 'playing' && e.key === 'Escape') {
+                    togglePause();
+                }
+            });
+            
+            window.addEventListener('keyup', (e) => {
+                keys[e.key] = false;
+            });
+            
+            startBtn.addEventListener('click', () => {
+                menu.classList.add('hidden');
+                state = 'playing';
+                score = 0;
+                player.lives = 3;
+                startLevel(0);
+                lastTime = performance.now();
+                loop(lastTime);
+            });
+            
+            resumeBtn.addEventListener('click', () => {
+                pausedMenu.classList.add('hidden');
+                state = 'playing';
+                lastTime = performance.now();
+                loop(lastTime);
+            });
+            
+            restartBtn.addEventListener('click', () => {
+                pausedMenu.classList.add('hidden');
+                state = 'playing';
+                score = 0;
+                player.lives = 3;
+                startLevel(0);
+                lastTime = performance.now();
+                loop(lastTime);
+            });
+            
+            tryAgainBtn.addEventListener('click', () => {
+                gameover.classList.add('hidden');
+                menu.classList.add('hidden');
+                state = 'playing';
+                score = 0;
+                player.lives = 3;
+                startLevel(0);
+                lastTime = performance.now();
+                loop(lastTime);
+            });
+            
+            nextLevelBtn.addEventListener('click', () => {
+                winMenu.classList.add('hidden');
+                
+                if (levelIndex + 1 < levels.length) {
+                    startLevel(levelIndex + 1);
+                    state = 'playing';
+                    lastTime = performance.now();
+                    loop(lastTime);
+                } else {
+                    gameover.classList.remove("hidden");
+                    finalScore.textContent = `Parabéns! Você completou todas as fases! Pontuação final: ${score}`;
+                    state = 'gameover';
+                }
+            });
+            
+            continueBtn.addEventListener('click', () => {
+                levelCompleteMenu.classList.add('hidden');
+                
+                if (levelIndex + 1 < levels.length) {
+                    startLevel(levelIndex + 1);
+                    state = 'playing';
+                    lastTime = performance.now();
+                    loop(lastTime);
+                } else {
+                    winMenu.classList.remove('hidden');
+                    state = 'win';
+                }
+            });
+            
+            function togglePause() {
+                if (state === 'playing') {
+                    state = 'paused';
+                    pausedMenu.classList.remove('hidden');
+                } else if (state === 'paused') {
+                    pausedMenu.classList.add('hidden');
+                    state = 'playing';
+                    lastTime = performance.now();
+                    loop(lastTime);
+                }
+            }
+            
+            function loop(now) {
+                if (state !== 'playing') return;
+                
+                const dt = Math.min(1/30, (now - lastTime) / 1000);
+                lastTime = now;
+                
+                update(dt);
+                render();
+                
+                requestAnimationFrame(loop);
+            }
+            
+            function update(dt) {
+                for (let star of starsArray) {
+                    star.twinkle += dt * 2;
+                }
+                
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].x += particles[i].vx * dt;
+                    particles[i].y += particles[i].vy * dt;
+                    particles[i].life -= dt;
+                    
+                    if (particles[i].life <= 0) {
+                        particles.splice(i, 1);
+                    }
+                }
+                
+                if (player.invulnerable > 0) {
+                    player.invulnerable -= dt;
+                }
+                
+                const left = keys['ArrowLeft'] || keys['a'] || keys['A'];
+                const right = keys['ArrowRight'] || keys['d'] || keys['D'];
+                const jumpKey = keys['ArrowUp'] || keys['w'] || keys['W'] || keys[' '];
+                
+                if (left && !right) player.vx = -player.speed;
+                else if (right && !left) player.vx = player.speed;
+                else player.vx = 0;
+                
+                player.vy += world.gravity * dt;
+                
+                if (jumpKey && player.grounded) {
+                    player.vy = -player.jump;
+                    player.grounded = false;
+                }
+                
+                player.x += player.vx * dt;
+                player.y += player.vy * dt;
+                
+                for (let p of world.movingPlatforms) {
+                    if (p.vertical) {
+                        p.y += p.dir * p.speed * dt;
+                        if (Math.abs(p.y - p.originalY) > p.range) p.dir *= -1;
+                    } else {
+                        p.x += p.dir * p.speed * dt;
+                        if (Math.abs(p.x - p.originalX) > p.range) p.dir *= -1;
+                    }
+                }
+                
+                player.grounded = false;
+                
+                for (let p of world.platforms) {
+                    checkPlatformCollision(p);
+                }
+                
+                for (let p of world.movingPlatforms) {
+                    checkPlatformCollision(p);
+                    
+                    if (player.grounded && player.y + player.h === p.y && 
+                        player.x + player.w > p.x && player.x < p.x + p.w) {
+                        if (p.vertical) {
+                            player.y += p.dir * p.speed * dt;
+                        } else {
+                            player.x += p.dir * p.speed * dt;
+                        }
+                    }
+                }
+                
+                function checkPlatformCollision(p) {
+                    if (player.x < p.x + p.w && player.x + player.w > p.x && 
+                        player.y < p.y + p.h && player.y + player.h > p.y) {
+                        
+                        const overlapX = Math.min(player.x + player.w - p.x, p.x + p.w - player.x);
+                        const overlapY = Math.min(player.y + player.h - p.y, p.y + p.h - player.y);
+                        
+                        if (overlapX < overlapY) {
+                            if (player.vx > 0) {
+                                player.x = p.x - player.w;
+                            } else if (player.vx < 0) {
+                                player.x = p.x + p.w;
+                            }
+                        } else {
+                            if (player.vy > 0) {
+                                player.y = p.y - player.h;
+                                player.vy = 0;
+                                player.grounded = true;
+                            } else if (player.vy < 0) {
+                                player.y = p.y + p.h;
+                                player.vy = 0;
+                            }
+                        }
+                    }
+                }
+                
+                if (player.x < 0) player.x = 0;
+                if (player.x + player.w > W) player.x = W - player.w;
+                
+                if (player.y > H + 200) {
+                    loseLife();
+                }
+                
+                for (let c of world.collectibles) {
+                    if (!c.collected && rectsOverlap(player, {x: c.x - 10, y: c.y - 10, w: 20, h: 20})) {
+                        c.collected = true;
+                        
+                        if (c.type === 'bone') {
+                            score += 100;
+                            createParticles(c.x, c.y, '#FFD700', 8);
+                        } else if (c.type === 'shoe') {
+                            score += 150;
+                            createParticles(c.x, c.y, '#8B4513', 8);
+                        } else if (c.type === 'bone') {
+                            score += 200;
+                            player.lives = Math.min(player.lives + 1, 5);
+                            createParticles(c.x, c.y, '#FFD700', 12);
+                        } else if (c.type === 'ball') {
+                            score += 50;
+                            createParticles(c.x, c.y, '#FF6347', 5);
+                        }
+                        
+                        updateHUD();
+                        hudCollectibles.textContent = `Bolinhas: ${world.collectibles.filter(item => item.collected && item.type === 'ball').length}/${world.collectibles.filter(item => item.type === 'ball').length}`;
+                        
+                        const totalToys = world.collectibles.filter(c => c.type === 'bone' || c.type === 'shoe').length;
+                        const collectedToys = world.collectibles.filter(c => (c.type === 'bone' || c.type === 'shoe') && c.collected).length;
+                        hudToys.textContent = `Brinquedos: ${collectedToys}/${totalToys}`;
+                    }
+                }
+                
+                for (let e of world.enemies) {
+                    e.x += e.dir * e.speed * dt;
+                    if (Math.abs(e.x - e.startX) > e.range) e.dir *= -1;
+                    
+                    if (e.type.includes('cat')) {
+                        e.y += e.yDir * e.speed * 0.4 * dt;
+                        if (Math.abs(e.y - e.yPos) > e.yRange) e.yDir *= -1;
+                    }
+                    
+                    if (rectsOverlap(player, e) && player.invulnerable <= 0) {
+                        if (player.vy > 200 && (player.y + player.h - e.y) < 20) {
+                            player.vy = -player.jump * 0.5;
+                            e.dead = true;
+                            score += 200;
+                            createParticles(e.x + e.w/2, e.y + e.h/2, '#FF9900', 15);
+                            updateHUD();
+                        } else {
+                            loseLife();
+                        }
+                    }
+                }
+                
+                world.enemies = world.enemies.filter(e => !e.dead);
+                
+                if (rectsOverlap(player, world.flag)) {
+                    const allBalls = world.collectibles.filter(c => c.type === 'ball').every(c => c.collected);
+                    if (allBalls) {
+                        state = 'levelComplete';
+                        const ballsCollected = world.collectibles.filter(c => c.type === 'ball' && c.collected).length;
+                        const totalBalls = world.collectibles.filter(c => c.type === 'ball').length;
+                        
+                        const toysCollected = world.collectibles.filter(c => (c.type === 'bone' || c.type === 'shoe') && c.collected).length;
+                        const totalToys = world.collectibles.filter(c => c.type === 'bone' || c.type === 'shoe').length;
+                        
+                        const levelBonus = (levelIndex + 1) * 500;
+                        score += levelBonus;
+                        
+                        levelStats.textContent = `Bolinhas: ${ballsCollected}/${totalBalls} | Brinquedos: ${toysCollected}/${totalToys} | Bônus de nível: ${levelBonus} | Pontuação total: ${score}`;
+                        levelCompleteMenu.classList.remove('hidden');
+                        updateHUD();
+                    } else {
+                        player.vx = 0;
+                        player.vy = -200;
+                    }
+                }
+            }
+            
+            function loseLife() {
+                if (player.invulnerable > 0) return;
+                
+                player.lives -= 1;
+                player.invulnerable = 2;
+                createParticles(player.x + player.w/2, player.y + player.h/2, '#FF4444', 10);
+                updateHUD();
+                
+                if (player.lives <= 0) {
+                    state = 'gameover';
+                    gameover.classList.remove("hidden");
+                    finalScore.textContent = `Pontuação: ${score}`;
+                } else {
+                    player.x = 60;
+                    player.y = 0;
+                    player.vx = 0;
+                    player.vy = 0;
+                }
+            }
+            
+            function render() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                const cw = canvas.clientWidth, ch = canvas.clientHeight;
+                
+                ctx.save();
+                const sx = cw / W, sy = ch / H;
+                ctx.scale(sx, sy);
+                
+                const g = ctx.createLinearGradient(0, 0, 0, H);
+                g.addColorStop(0, '#0a0a2a');
+                g.addColorStop(0.5, '#1a1a4a');
+                g.addColorStop(1, '#0a0a2a');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, W, H);
+                
+                for (let star of starsArray) {
+                    ctx.globalAlpha = 0.5 + Math.sin(star.twinkle) * 0.3;
+                    ctx.fillStyle = `rgba(255, 255, 200, ${star.alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1;
+                
+                ctx.fillStyle = '#FFF8DC';
+                ctx.beginPath();
+                ctx.arc(moon.x, moon.y, moon.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#0a0a2a';
+                ctx.beginPath();
+                ctx.arc(moon.x - 5, moon.y - 3, moon.size - 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#2d2d3a';
+                ctx.fillRect(0, H - 40, W, 40);
+                
+                ctx.fillStyle = '#1e1e2a';
+                for (let i = 0; i < W; i += 15) {
+                    ctx.beginPath();
+                    ctx.moveTo(i, H - 40);
+                    ctx.lineTo(i + 7, H - 50);
+                    ctx.lineTo(i + 15, H - 40);
+                    ctx.fill();
+                }
+                
+                for (let p of world.platforms) {
+                    if (p.type === 'grass') {
+                        ctx.fillStyle = '#2d4a2d';
+                        ctx.fillRect(p.x, p.y, p.w, p.h);
+                        
+                        ctx.fillStyle = '#1e3a1e';
+                        for (let i = p.x; i < p.x + p.w; i += 15) {
+                            ctx.beginPath();
+                            ctx.moveTo(i, p.y);
+                            ctx.lineTo(i + 7, p.y - 10);
+                            ctx.lineTo(i + 15, p.y);
+                            ctx.fill();
+                        }
+                    } else {
+                        ctx.fillStyle = '#1a3a1a';
+                        roundedRect(ctx, p.x, p.y, p.w, p.h, 4, '#1a3a1a', '#0f2a0f');
+                        
+                        ctx.fillStyle = '#2a5a2a';
+                        for (let i = p.x + 5; i < p.x + p.w; i += 10) {
+                            ctx.beginPath();
+                            ctx.arc(i, p.y - 5, 6, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                }
+                
+                for (let p of world.movingPlatforms) {
+                    roundedRect(ctx, p.x, p.y, p.w, p.h, 8, '#2a6a2a', '#1a4a1a');
+                }
+                
+                for (let c of world.collectibles) {
+                    if (!c.collected) {
+                        if (c.type === 'bone') {
+                            drawBone(ctx, c.x, c.y);
+                        } else if (c.type === 'shoe') {
+                            drawShoe(ctx, c.x, c.y);
+                        } else if (c.type === 'ball') {
+                            drawBall(ctx, c.x, c.y);
+                        }
+                    }
+                }
+                
+                for (let e of world.enemies) {
+                    if (e.type === 'blackcat') {
+                        drawBlackCat(ctx, e.x, e.y, e.w, e.h, e.dir);
+                    } else if (e.type === 'orangecat') {
+                        drawOrangeCat(ctx, e.x, e.y, e.w, e.h, e.dir);
+                    } else if (e.type === 'whitecat') {
+                        drawWhiteCat(ctx, e.x, e.y, e.w, e.h, e.dir);
+                    }
+                }
+                
+                drawDogHouse(ctx, world.flag.x, world.flag.y, world.flag.w, world.flag.h);
+                
+                for (let p of particles) {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1;
+                
+                if (player.invulnerable <= 0 || Math.floor(player.invulnerable * 10) % 2 === 0) {
+                    drawDog(ctx, player.x, player.y, player.w, player.h, player.vx);
+                }
+                
+                ctx.restore();
+            }
+            
+            function roundedRect(ctx, x, y, w, h, r, fill, stroke) {
+                ctx.beginPath();
+                ctx.moveTo(x + r, y);
+                ctx.arcTo(x + w, y, x + w, y + h, r);
+                ctx.arcTo(x + w, y + h, x, y + h, r);
+                ctx.arcTo(x, y + h, x, y, r);
+                ctx.arcTo(x, y, x + w, y, r);
+                ctx.closePath();
+                
+                if (fill) {
+                    ctx.fillStyle = fill;
+                    ctx.fill();
+                }
+                
+                if (stroke) {
+                    ctx.strokeStyle = stroke;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            }
+            
+            function drawBone(ctx, x, y) {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.fillStyle = '#FFF8DC';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 6, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(-8, -2, 4, 0, Math.PI * 2);
+                ctx.arc(-8, 2, 4, 0, Math.PI * 2);
+                ctx.arc(8, -2, 4, 0, Math.PI * 2);
+                ctx.arc(8, 2, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#DEB887';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 5, 3, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawShoe(ctx, x, y) {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 10, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#654321';
+                ctx.beginPath();
+                ctx.ellipse(6, -2, 4, 3, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.moveTo(-8, 2);
+                ctx.lineTo(-4, 6);
+                ctx.lineTo(0, 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawBall(ctx, x, y) {
+                ctx.save();
+                ctx.translate(x, y);
+                const grad = ctx.createRadialGradient(-3, -3, 0, 0, 0, 8);
+                grad.addColorStop(0, '#FF6347');
+                grad.addColorStop(1, '#FF4500');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(0, 0, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.moveTo(0, -6);
+                ctx.lineTo(3, -2);
+                ctx.lineTo(6, -4);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(0, 6);
+                ctx.lineTo(-3, 2);
+                ctx.lineTo(-6, 4);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(-5, -3);
+                ctx.lineTo(-2, 1);
+                ctx.lineTo(-4, 4);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(5, 3);
+                ctx.lineTo(2, -1);
+                ctx.lineTo(4, -4);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawBlackCat(ctx, x, y, w, h, dir) {
+                ctx.save();
+                ctx.translate(x + w/2, y + h/2);
+                ctx.scale(dir, 1);
+                ctx.fillStyle = '#2a2a2a';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, w/2, h/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#2a2a2a';
+                ctx.beginPath();
+                ctx.moveTo(-12, -12);
+                ctx.lineTo(-5, -20);
+                ctx.lineTo(2, -12);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(12, -12);
+                ctx.lineTo(5, -20);
+                ctx.lineTo(-2, -12);
+                ctx.fill();
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFB6C1';
+                ctx.beginPath();
+                ctx.ellipse(0, 2, 4, 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#aaa';
+                ctx.beginPath();
+                ctx.moveTo(-w/3, h/4);
+                ctx.lineTo(-w/6, h/6);
+                ctx.lineTo(0, h/4);
+                ctx.fill();
+                ctx.fillStyle = '#ff69b4';
+                ctx.beginPath();
+                ctx.ellipse(w/6, -h/6, 5, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawOrangeCat(ctx, x, y, w, h, dir) {
+                ctx.save();
+                ctx.translate(x + w/2, y + h/2);
+                ctx.scale(dir, 1);
+                ctx.fillStyle = '#FF8C00';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, w/2, h/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FF8C00';
+                ctx.beginPath();
+                ctx.moveTo(-12, -12);
+                ctx.lineTo(-5, -22);
+                ctx.lineTo(2, -12);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(12, -12);
+                ctx.lineTo(5, -22);
+                ctx.lineTo(-2, -12);
+                ctx.fill();
+                ctx.fillStyle = '#2ECC40';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFB6C1';
+                ctx.beginPath();
+                ctx.ellipse(0, 2, 4, 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FF6600';
+                for (let i = 0; i < 6; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(-16 + i * 6, 6);
+                    ctx.lineTo(-14 + i * 6, 0);
+                    ctx.lineTo(-12 + i * 6, 6);
+                    ctx.fill();
+                }
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.ellipse(w/6, -h/6, 5, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawWhiteCat(ctx, x, y, w, h, dir) {
+                ctx.save();
+                ctx.translate(x + w/2, y + h/2);
+                ctx.scale(dir, 1);
+                ctx.fillStyle = '#F5F5DC';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, w/2, h/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#F5F5DC';
+                ctx.beginPath();
+                ctx.moveTo(-12, -12);
+                ctx.lineTo(-5, -18);
+                ctx.lineTo(2, -12);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(12, -12);
+                ctx.lineTo(5, -18);
+                ctx.lineTo(-2, -12);
+                ctx.fill();
+                ctx.fillStyle = '#4169E1';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.arc(w/5, -h/5, w/20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFB6C1';
+                ctx.beginPath();
+                ctx.ellipse(0, 2, 4, 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#DDA0DD';
+                ctx.beginPath();
+                ctx.ellipse(w/6, -h/6, 5, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            function drawDogHouse(ctx, x, y, w, h) {
+                ctx.save();
+                ctx.fillStyle = '#DEB887';
+                ctx.fillRect(x - 15, y - 20, 58, 25);
+                ctx.fillStyle = '#D2691E';
+                ctx.beginPath();
+                ctx.moveTo(x - 20, y - 20);
+                ctx.lineTo(x + 44, y - 20);
+                ctx.lineTo(x + 12, y - 45);
+                ctx.fill();
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(x + 5, y - 15, 18, 20);
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(x - 10, y - 35, 50, 8);
+                ctx.fillStyle = '#000';
+                ctx.font = 'bold 8px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('DOG', x + 14, y - 28);
+                ctx.fillStyle = '#654321';
+                for (let i = 0; i < 6; i++) {
+                    ctx.fillRect(x - 12 + i * 10, y - 18, 3, 20);
+                }
+                ctx.restore();
+            }
+            
+            function drawDog(ctx, x, y, w, h, vx) {
+                ctx.save();
+                ctx.translate(x + w/2, y + h/2);
+                ctx.fillStyle = '#D2A679';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, w/2, h/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#C4946E';
+                ctx.beginPath();
+                ctx.ellipse(0, -h/4, w/3.5, h/3.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#8B5A2B';
+                ctx.beginPath();
+                ctx.moveTo(-w/5, -h/2);
+                ctx.lineTo(-w/8, -h/1.5);
+                ctx.lineTo(0, -h/2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(w/5, -h/2);
+                ctx.lineTo(w/8, -h/1.5);
+                ctx.lineTo(0, -h/2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-w/8, -h/4, w/20, 0, Math.PI * 2);
+                ctx.arc(w/8, -h/4, w/20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(-w/9, -h/4.5, w/40, 0, Math.PI * 2);
+                ctx.arc(w/9, -h/4.5, w/40, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#654321';
+                ctx.beginPath();
+                ctx.arc(0, -h/8, w/20, 0, Math.PI * 2);
+                ctx.fill();
+                const legOffset = Math.abs(vx) > 0 ? Math.sin(Date.now() / 100) * 3 : 0;
+                ctx.fillStyle = '#D2A679';
+                ctx.beginPath();
+                ctx.ellipse(-w/4, h/4 + legOffset, w/7, h/7, 0, 0, Math.PI * 2);
+                ctx.ellipse(w/4, h/4 - legOffset, w/7, h/7, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(-w/4, h/6 - legOffset, w/7, h/7, 0, 0, Math.PI * 2);
+                ctx.ellipse(w/4, h/6 + legOffset, w/7, h/7, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#8B5A2B';
+                ctx.beginPath();
+                ctx.arc(-w/3, h/5, w/8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.ellipse(0, h/3, w/5, h/8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            menu.classList.remove('hidden');
+            hudLevel.textContent = 'Nivel: -';
+            hudScore.textContent = 'Pontos: 0';
+            hudLives.textContent = `Vidas: ${player.lives}`;
+            hudCollectibles.textContent = 'Bolinhas: 0/0';
+            hudToys.textContent = 'Brinquedos: 0/0';
+            
+            window.addEventListener('keydown', e => {
+                if (e.key === 'p' || e.key === 'P') {
+                    if (state === 'playing') {
+                        state = 'paused';
+                        pausedMenu.classList.remove('hidden');
+                    } else if (state === 'paused') {
+                        pausedMenu.classList.add('hidden');
+                        state = 'playing';
+                        lastTime = performance.now();
+                        loop(lastTime);
+                    }
+                }
+            });
+            
+            canvas.addEventListener('click', () => {
+                if (state === 'menu') startBtn.click();
+            });
+            
+            function drawSplash() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                const cw = canvas.clientWidth, ch = canvas.clientHeight;
+                ctx.save();
+                const sx = cw / W, sy = ch / H;
+                ctx.scale(sx, sy);
+                const g = ctx.createLinearGradient(0, 0, 0, H);
+                g.addColorStop(0, '#0a0a2a');
+                g.addColorStop(1, '#1a1a4a');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#fff';
+                ctx.font = '28px sans-serif';
+                ctx.fillText('🐕 Clique em Iniciar para jogar 🐕', 250, 280);
+                ctx.restore();
+            }
+            
+            drawSplash();
+        });
+    </script>
+</body>
+</html>
